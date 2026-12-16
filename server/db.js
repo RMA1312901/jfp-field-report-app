@@ -1,7 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
-const DB_DIR = path.join(__dirname, '..', 'data');
+const DB_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DB_DIR, 'jfp.db');
 fs.mkdirSync(DB_DIR, { recursive: true });
 const db = new Database(DB_PATH);
@@ -52,6 +52,9 @@ const migrations = [
   "ALTER TABLE reports ADD COLUMN deleted INTEGER DEFAULT 0",
   "ALTER TABLE reports ADD COLUMN site TEXT DEFAULT ''",
   "CREATE TABLE IF NOT EXISTS mep (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)",
+  // v2.1.0
+  "ALTER TABLE reports ADD COLUMN deleted_at TEXT",
+  "ALTER TABLE report_crew ADD COLUMN site TEXT DEFAULT ''",
 ];
 for (const m of migrations) { try { db.exec(m); } catch(e) {} }
 
@@ -81,8 +84,11 @@ const q = {
   activeRecipients: () => db.prepare('SELECT email FROM recipients WHERE active = 1').all().map(r => r.email),
   insertReport: db.prepare('INSERT INTO reports (report_type,foreman,date,sites_data,safety_talk,subs_on_site,subs_list,work_desc,total_hrs,equipment_list,jobs_data,change_log,submitted_at,site) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
   updateReport: db.prepare('UPDATE reports SET sites_data=?,safety_talk=?,subs_on_site=?,subs_list=?,work_desc=?,total_hrs=?,equipment_list=?,jobs_data=?,change_log=?,site=? WHERE id=?'),
-  deleteReport: db.prepare('DELETE FROM reports WHERE id = ?'),
-  insertCrew: db.prepare('INSERT INTO report_crew (report_id,name,hours,note,is_foreman) VALUES (?,?,?,?,?)'),
+  // v2.1.0: delete is a flag, not an erase. Reports can be restored from Admin.
+  softDeleteReport: db.prepare('UPDATE reports SET deleted = 1, deleted_at = ? WHERE id = ?'),
+  restoreReport: db.prepare('UPDATE reports SET deleted = 0, deleted_at = NULL WHERE id = ?'),
+  deletedReports: db.prepare('SELECT * FROM reports WHERE deleted = 1 ORDER BY id DESC LIMIT 200'),
+  insertCrew: db.prepare('INSERT INTO report_crew (report_id,name,hours,note,is_foreman,site) VALUES (?,?,?,?,?,?)'),
   deleteCrew: db.prepare('DELETE FROM report_crew WHERE report_id = ?'),
   reportsByMonth: db.prepare("SELECT * FROM reports WHERE date LIKE ? AND deleted = 0 ORDER BY date DESC, id ASC"),
   reportsByDate: db.prepare('SELECT * FROM reports WHERE date = ? AND deleted = 0 ORDER BY id ASC'),
@@ -103,6 +109,71 @@ const q = {
   },
 };
 
+function insertCrewFromSites(reportId, sitesData) {
+  for (const sb of (sitesData || [])) {
+    for (const c of (sb.crew || [])) {
+      if (!c || !c.name) continue;
+      q.insertCrew.run(reportId, c.name, parseFloat(c.hours) || 0, c.note || '', c.isForeman ? 1 : 0, sb.site || '');
+    }
+  }
+}
+
+// v2.1.0 one-time repair: rebuild crew rows for every multi-site report from its saved site data.
+// Older versions kept only the first site's hours when a person worked two sites in one day.
+// The site data stored on each report was always correct, so nothing is lost. Runs once.
+(function repairCrewRows() {
+  const ver = db.pragma('user_version', { simple: true });
+  if (ver >= 210) return;
+  const rows = db.prepare("SELECT id, sites_data FROM reports").all();
+  // Safety copy of the database exactly as it was before this upgrade touched it.
+  if (rows.length) {
+    try {
+      const dir = path.join(DB_DIR, 'backups');
+      fs.mkdirSync(dir, { recursive: true });
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      const pre = path.join(dir, 'jfp-before-v2.1.0.db');
+      if (!fs.existsSync(pre)) fs.copyFileSync(DB_PATH, pre);
+    } catch (e) { console.error('Pre-upgrade copy failed:', e.message); throw e; }
+  }
+  let fixed = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      let sites = [];
+      try { sites = JSON.parse(r.sites_data || '[]'); } catch (e) { continue; }
+      if (!Array.isArray(sites) || !sites.length) continue;
+      q.deleteCrew.run(r.id);
+      insertCrewFromSites(r.id, sites);
+      fixed++;
+    }
+    db.pragma('user_version = 210');
+  })();
+  console.log(`🔧 v2.1.0 crew repair: rebuilt crew rows for ${fixed} report(s)`);
+})();
+
+// ── Backups ──
+const BACKUP_DIR = path.join(DB_DIR, 'backups');
+const KEEP_BACKUPS = 30;
+function todayET() { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }); }
+async function backupNow(label) {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const file = path.join(BACKUP_DIR, `jfp-${label || todayET()}.db`);
+  await db.backup(file);
+  return file;
+}
+async function dailyBackup() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const file = path.join(BACKUP_DIR, `jfp-${todayET()}.db`);
+    if (!fs.existsSync(file)) { await db.backup(file); console.log(`💾 Backup saved: ${path.basename(file)}`); }
+    const all = fs.readdirSync(BACKUP_DIR).filter(f => /^jfp-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
+    for (const old of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BACKUP_DIR, old));
+  } catch (e) { console.error('💾 Backup failed:', e.message); }
+}
+function listBackups() {
+  try { return fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.db')).sort().reverse().map(f => ({ file: f, bytes: fs.statSync(path.join(BACKUP_DIR, f)).size })); }
+  catch (e) { return []; }
+}
+
 const submitReport = db.transaction((d) => {
   const now = estNow();
   // Build primary site name from first site block for backward compat
@@ -121,19 +192,11 @@ const submitReport = db.transaction((d) => {
     now, primarySite
   );
   const rid = r.lastInsertRowid;
-  // Insert crew from all site blocks
-  const allCrew = [];
-  for (const sb of sitesData) {
-    for (const c of (sb.crew || [])) {
-      if (!allCrew.find(x => x.name === c.name)) {
-        allCrew.push(c);
-        q.insertCrew.run(rid, c.name, parseFloat(c.hours) || 0, c.note || '', c.isForeman ? 1 : 0);
-      }
-    }
-  }
+  // One crew row per person PER SITE (v2.1.0 — a person split across two sites keeps all hours)
+  insertCrewFromSites(rid, sitesData);
   // Also handle direct crew array (worker reports)
   if (d.crew && d.crew.length && !sitesData.length) {
-    for (const c of d.crew) q.insertCrew.run(rid, c.name, parseFloat(c.hours) || 0, c.note || '', c.isForeman ? 1 : 0);
+    for (const c of d.crew) q.insertCrew.run(rid, c.name, parseFloat(c.hours) || 0, c.note || '', c.isForeman ? 1 : 0, '');
   }
   if (d.sessionData) { q.saveSession.run(d.foreman, JSON.stringify(d.sessionData)); }
   return rid;
@@ -159,13 +222,9 @@ const updateReport = db.transaction((id, d) => {
   );
   // Rebuild crew
   q.deleteCrew.run(id);
-  for (const sb of sitesData) {
-    for (const c of (sb.crew || [])) {
-      q.insertCrew.run(id, c.name, parseFloat(c.hours) || 0, c.note || '', c.isForeman ? 1 : 0);
-    }
-  }
+  insertCrewFromSites(id, sitesData);
   if (d.sessionData) { q.saveSession.run(d.foreman || existing.foreman, JSON.stringify(d.sessionData)); }
   return newLog;
 });
 
-module.exports = { db, q, submitReport, updateReport, estNow };
+module.exports = { db, q, submitReport, updateReport, estNow, backupNow, dailyBackup, listBackups, BACKUP_DIR };

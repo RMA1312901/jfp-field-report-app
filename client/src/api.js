@@ -1,10 +1,60 @@
+// v2.1.0 — every request carries the crew passcode (remembered on this phone)
+// and, inside the Admin Panel, the admin PIN (asked again each time the app is reopened).
+const ls = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+const ss = { get: k => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch {} } };
+let crewCode = ls.get('jfp-crew-code');
+let adminPin = ss.get('jfp-admin-pin');
+let onAuthFail = null;
+export const setAuthFailHandler = fn => { onAuthFail = fn; };
+export const hasCrewCode = () => !!crewCode;
+export const setCrewCode = v => { crewCode = v || ''; ls.set('jfp-crew-code', crewCode); };
+export const setAdminPin = v => { adminPin = v || ''; ss.set('jfp-admin-pin', adminPin); };
+
+function headers(json) {
+  const h = {};
+  if (json) h['Content-Type'] = 'application/json';
+  if (crewCode) h['x-crew-code'] = crewCode;
+  if (adminPin) h['x-admin-pin'] = adminPin;
+  return h;
+}
+
 async function r(method, path, body) {
-  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  const opts = { method, headers: headers(true) };
   if (body) opts.body = JSON.stringify(body);
   const res = await fetch(path, opts);
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}));
+    const err = new Error(j.error || `HTTP ${res.status}`);
+    err.status = res.status; err.code = j.code;
+    if (res.status === 401 && onAuthFail) onAuthFail(j.code);
+    throw err;
+  }
   return res.json();
 }
+
+// Check codes with the server without saving them first.
+export async function checkCodes(crew, admin) {
+  const h = { 'Content-Type': 'application/json' };
+  if (crew) h['x-crew-code'] = crew;
+  if (admin) h['x-admin-pin'] = admin;
+  const res = await fetch('/api/auth/check', { method: 'POST', headers: h });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { const err = new Error(j.error || `HTTP ${res.status}`); err.status = res.status; err.code = j.code; throw err; }
+  return j;
+}
+
+// Downloads a fresh copy of the database to this device.
+export async function downloadBackup() {
+  const res = await fetch('/api/admin/backup/download', { headers: headers(false) });
+  if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || `HTTP ${res.status}`); }
+  const blob = await res.blob();
+  const name = (res.headers.get('content-disposition') || '').match(/filename="?([^";]+)/)?.[1] || 'jfp-backup.db';
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return name;
+}
+export const listBackups = () => r('GET', '/api/admin/backups');
 
 export const loadLists = () => r('GET', '/api/lists');
 export const addForeman = (name) => r('POST', '/api/foremen', { name });
@@ -31,7 +81,8 @@ export const deleteRecipient = (id) => r('DELETE', `/api/recipients/${id}`);
 export const submitReport = (data) => r('POST', '/api/reports', data);
 export const updateReport = (id, data) => r('PUT', `/api/reports/${id}`, data);
 export const deleteReport = (id) => r('DELETE', `/api/reports/${id}`);
-export const reinstateReport = (data) => r('POST', '/api/reports/reinstate', data);
+export const restoreReport = (id) => r('POST', `/api/reports/${id}/restore`);
+export const getDeletedReports = () => r('GET', '/api/reports/deleted');
 export const getReportsByMonth = (ym) => r('GET', `/api/reports/month/${ym}`);
 export const getReportsByDate = (date) => r('GET', `/api/reports/date/${date}`);
 export const getReportById = (id) => r('GET', `/api/reports/${id}`);

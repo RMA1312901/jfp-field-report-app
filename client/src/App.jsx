@@ -46,6 +46,16 @@ function RV({report:r,onClose,onEdit,onSend,C}){if(!r)return null;const iw=(r.re
       <div style={{display:"flex",gap:8,marginTop:18}}><button onClick={()=>onSend(r)}style={{flex:1,padding:14,fontSize:14,fontWeight:700,borderRadius:12,background:C.bb,color:C.bl,border:`1.5px solid ${C.bl}33`,cursor:"pointer",textAlign:"center"}}>✉ Email</button><button onClick={()=>onEdit(r)}style={{flex:1,padding:14,fontSize:14,fontWeight:700,borderRadius:12,background:C.acg,color:C.ac,border:`1.5px solid ${C.ac}33`,cursor:"pointer",textAlign:"center"}}>✏ Edit</button></div>
     </div></div></div>}
 
+function CodeGate({title,sub,label,onSubmit,onCancel,C,full}){const[v,setV]=useState("");const[e,setE]=useState("");const[b,setB]=useState(false);
+  const go=async()=>{if(!v.trim()||b)return;setB(true);setE("");try{const ok=await onSubmit(v.trim());if(!ok){setE("Wrong code. Try again.");setV("")}}catch(x){setE(x.message||"Could not check the code")}setB(false)};
+  const body=<div style={{textAlign:"center"}}><div style={{fontSize:28,fontWeight:800,color:C.bl}}>JFP</div><div style={{fontSize:18,fontWeight:700,color:C.tx,marginTop:14}}>{title}</div><div style={{fontSize:13,color:C.dm,margin:"8px 0 20px",lineHeight:1.6}}>{sub}</div>
+    <input type="password"inputMode="numeric"autoComplete="off"autoFocus value={v}onChange={x=>setV(x.target.value)}onKeyDown={x=>{if(x.key==="Enter")go()}}placeholder={label}style={{width:"100%",padding:"14px 16px",fontSize:20,textAlign:"center",letterSpacing:4,background:C.ip,border:`1.5px solid ${e?C.dn:C.bd}`,borderRadius:12,color:C.tx,outline:"none",boxSizing:"border-box",marginBottom:12}}/>
+    {e&&<div style={{fontSize:13,color:C.dn,marginBottom:12}}>{e}</div>}
+    <button onClick={go}disabled={b}style={{width:"100%",padding:14,fontSize:16,fontWeight:700,borderRadius:12,background:`linear-gradient(135deg,${C.ac},${C.acd})`,color:"#000",border:"none",cursor:"pointer",marginBottom:8}}>{b?"Checking...":"Continue →"}</button>
+    {onCancel&&<button onClick={onCancel}style={{width:"100%",padding:12,fontSize:14,background:"transparent",color:C.dm,border:`1px solid ${C.bd}`,borderRadius:12,cursor:"pointer"}}>Cancel</button>}</div>;
+  if(full)return <div style={{minHeight:"100vh",background:C.gr,fontFamily:"-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif",display:"flex",alignItems:"center",justifyContent:"center",padding:24}}><div style={{background:C.cd,border:`1px solid ${C.bd}`,borderRadius:20,padding:28,width:"100%",maxWidth:380}}>{body}</div></div>;
+  return <OL onClose={onCancel||(()=>{})}C={C}>{body}</OL>}
+
 function Splash({onFinish}){const[p,setP]=useState(0);useEffect(()=>{const t=[];t.push(setTimeout(()=>setP(1),100));t.push(setTimeout(()=>setP(2),700));t.push(setTimeout(()=>setP(3),1400));t.push(setTimeout(()=>onFinish(),2200));return()=>t.forEach(clearTimeout)},[onFinish]);return <div style={{position:"fixed",inset:0,zIndex:9999,background:"#080c12",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}}><div style={{opacity:p>=1?1:0,transform:p>=1?"scale(1)":"scale(.9)",transition:"all .7s cubic-bezier(.16,1,.3,1)",textAlign:"center"}}><div style={{fontSize:36,fontWeight:800,color:"#3b82f6"}}>JFP</div><div style={{fontSize:12,fontWeight:700,letterSpacing:4,color:"#4b5568",textTransform:"uppercase",marginTop:6}}>Enterprises Inc</div></div><div style={{marginTop:32,opacity:p>=2?1:0,transition:"all .5s",fontSize:11,letterSpacing:5,color:"#3b82f6",textTransform:"uppercase"}}>Field Reports</div></div>}
 
 export default function App(){
@@ -72,8 +82,11 @@ export default function App(){
   const[pings,sPings]=useState([]);
   const[editMod,sEditMod]=useState(null);const[addMod,sAddMod]=useState(null);
   const[showCL,sShowCL]=useState(false);
-  const APP_VER="2.0.0";
+  const[gate,sGate]=useState(()=>!api.hasCrewCode());const[isAdm,sIsAdm]=useState(false);const[pinAsk,sPinAsk]=useState(false);const[srvErr,sSrvErr]=useState("");
+  const[delRp,sDelRp]=useState([]);const[showDel,sShowDel]=useState(false);const[bkBusy,sBkBusy]=useState(false);
+  const APP_VER="2.1.0";
   const APP_LOG=[
+    {ver:"2.1.0",date:"12/2026",changes:["Crew passcode required to open the app","Admin PIN required for the Admin Panel","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
     {ver:"2.0.0",date:"3/27/2026",changes:["Multi-site foreman reports — one report covers multiple job sites","Foreman can appear on multiple sites with split hours","Date picker popup on form entry","Edit submitted reports from admin panel","Change log with timestamps (EST) and editor name","Swipe-to-delete on reports with undo/reinstate","Validation popup listing all missing fields by site","Morning safety talk (updated wording)","All timestamps in Eastern time","Version history added"]},
     {ver:"1.0.0",date:"3/13/2026",changes:["Initial release","Foreman daily field reports","Office/Trucking and M.E.P worker reports","Admin panel with calendar view","Email reports via Resend","Session prefill from last report","Dark/light theme","Off-day tracking","Crew, site, and employee management"]},
   ];
@@ -83,13 +96,15 @@ export default function App(){
   const ac2=new Set();let th=0;sb.forEach(b=>b.crew.forEach(c=>{ac2.add(c.name);th+=parseFloat(c.hours)||0}));
   const calYM=`${cY}-${String(cM+1).padStart(2,"0")}`;
 
-  useEffect(()=>{(async()=>{try{
+  useEffect(()=>{api.setAuthFailHandler(code=>{if(code==="ADMIN"){api.setAdminPin("");sIsAdm(false);sStep(s=>s==="admin"?"login":s);sPinAsk(true)}else{api.setCrewCode("");sGate(true)}})},[]);
+  useEffect(()=>{if(gate){sLoaded(true);return}sLoaded(false);(async()=>{try{
     const[lists,{pings:p}]=await Promise.all([api.loadLists(),api.loadPings()]);
-    saF(lists.foremen||[]);saS(lists.sites||[]);saE(lists.employees||[]);saW(lists.workers||[]);saM(lists.mep||[]);sPings(p||[]);
-  }catch(e){console.error(e)}sLoaded(true)})()},[]);
+    saF(lists.foremen||[]);saS(lists.sites||[]);saE(lists.employees||[]);saW(lists.workers||[]);saM(lists.mep||[]);sPings(p||[]);sSrvErr("");
+  }catch(e){console.error(e);if(e.status!==401)sSrvErr(e.message||"Could not reach the server")}sLoaded(true)})()},[gate]);
+  const loadDeleted=useCallback(async()=>{try{const{reports}=await api.getDeletedReports();sDelRp(reports)}catch(e){console.error(e)}},[]);
 
   const loadMonth=useCallback(async ym=>{try{const[{reports},{offDays}]=await Promise.all([api.getReportsByMonth(ym),api.getOffByMonth(ym)]);sMR(reports);sMO(offDays)}catch(e){console.error(e)}},[]);
-  useEffect(()=>{if(step==="admin"){loadMonth(calYM);api.loadRecipients().then(r=>sRc(r.recipients)).catch(console.error)}},[step,calYM,loadMonth]);
+  useEffect(()=>{if(step==="admin"){loadMonth(calYM);loadDeleted();api.loadRecipients().then(r=>sRc(r.recipients)).catch(console.error)}},[step,calYM,loadMonth,loadDeleted]);
 
   const selUser=(name,type)=>{sFm(name);sRt(type);sOc(false);sJs(false);sEid(null);setSu({name,type});localStorage.setItem("jfp-user",JSON.stringify({name,type}));
     if(type==="foreman"){sSb([{id:uid(),site:"",crew:[{id:uid(),name,hours:"",note:"",isForeman:true}],wd:""}]);sSdp(true);sStep("form")}
@@ -129,7 +144,7 @@ export default function App(){
     const sessionData={sites:sitesPayload,safetyTalk:st,subsOnSite:son,subs,hasEquipment:he,equipmentList:el};
     let msg="";
     if(eid){
-      await api.updateReport(eid,{sites:sitesPayload,safetyTalk:st,subsOnSite:son,subs,totalHrs:th,equipmentList:he?el:[],editedBy:fm,sessionData,foreman:fm});
+      await api.updateReport(eid,{sites:sitesPayload,safetyTalk:st,subsOnSite:son,subs,totalHrs:th,equipmentList:he?el:[],editedBy:(su&&su.name)||"Admin",sessionData,foreman:fm});
       msg="Report updated!";
     }else{
       const result=await api.submitReport({reportType:"foreman",foreman:fm,date:dt,sites:sitesPayload,safetyTalk:st,subsOnSite:son,subs,totalHrs:th,equipmentList:he?el:[],sessionData});
@@ -144,7 +159,7 @@ export default function App(){
     const fj=jobs.filter(j=>j.jn.trim()).map(j=>({jobNumber:j.jn,hours:j.hr,description:j.desc,equipment:j.eq}));
     let msg="";
     if(eid){
-      await api.updateReport(eid,{jobs:fj,totalHrs:tjh,editedBy:fm,sites:[],foreman:fm});
+      await api.updateReport(eid,{jobs:fj,totalHrs:tjh,editedBy:(su&&su.name)||"Admin",sites:[],foreman:fm});
       msg="Report updated!";
     }else{
       const result=await api.submitReport({reportType:"worker",foreman:fm,date:dt,sites:[],jobs:fj,totalHrs:tjh});
@@ -162,12 +177,13 @@ export default function App(){
     else{sRt("foreman");const sites=r.sites_data||r.sites||[];sSb(sites.map(x=>({id:uid(),site:x.site,crew:(x.crew||[]).map(c=>({...c,id:uid()})),wd:x.workDesc||""})));sSt(r.safety_talk||r.safetyTalk||false);sSon(r.subs_on_site||r.subsOnSite||false);sSubs(r.subs_list||r.subs||[]);const eq=r.equipment_list||r.equipmentList||[];sHe(eq.length>0);sEl(eq);sStep("form")}};
 
   // Delete + reinstate
-  const delRpt=rpt=>{sCm({title:"Delete?",msg:`Delete ${rpt.foreman}'s report for ${fmtDate(rpt.date)}?`,yL:"Delete",nL:"Cancel",icon:"🗑",onYes:async()=>{sCm(null);try{await api.deleteReport(rpt.id);sDt2({msg:`Deleted — ${rpt.foreman}`,rpt});await loadMonth(calYM);setTimeout(()=>sDt2(null),8000)}catch(e){toast("Delete failed")}},onNo:()=>sCm(null)})};
-  const reinst=async rpt=>{try{await api.reinstateReport({...rpt,reportType:rpt.report_type||rpt.reportType,sites:rpt.sites_data||rpt.sites||[],jobs:rpt.jobs_data||rpt.jobs||[],subs:rpt.subs_list||rpt.subs||[],equipmentList:rpt.equipment_list||rpt.equipmentList||[],changeLog:rpt.change_log||rpt.changeLog||[],totalHrs:rpt.total_hrs||rpt.totalHrs||0});sDt2(null);await loadMonth(calYM);toast("Reinstated")}catch{toast("Reinstate failed")}};
+  const delRpt=rpt=>{sCm({title:"Delete?",msg:`Delete ${rpt.foreman}'s report for ${fmtDate(rpt.date)}?`,yL:"Delete",nL:"Cancel",icon:"🗑",onYes:async()=>{sCm(null);try{await api.deleteReport(rpt.id);sDt2({msg:`Deleted — ${rpt.foreman}`,rpt});await loadMonth(calYM);loadDeleted();setTimeout(()=>sDt2(null),8000)}catch(e){toast("Delete failed")}},onNo:()=>sCm(null)})};
+  const reinst=async rpt=>{try{await api.restoreReport(rpt.id);sDt2(null);await loadMonth(calYM);loadDeleted();toast("Restored")}catch{toast("Restore failed")}};
+  const doBackup=async()=>{sBkBusy(true);try{await api.downloadBackup();toast("Backup downloaded")}catch(e){toast("Backup failed")}sBkBusy(false)};
 
   const togOff=async(n,d)=>{try{await api.toggleOff(n,d);await loadMonth(calYM)}catch(e){console.error(e)}};
-  const sendRpt=async rpt=>{try{const r=await api.sendReportEmail(rpt.id);if(r.success)toast("✉ Sent");else toast("Send failed")}catch{toast("Send failed")}};
-  const sendDay=async date=>{try{const r=await api.sendDayEmail(date);if(r.success)toast(`✉ ${r.sent} sent`);else toast("Send failed")}catch{toast("Send failed")}};
+  const sendRpt=async rpt=>{try{const r=await api.sendReportEmail(rpt.id);if(r.success)toast("✉ Sent");else toast(`Send failed${r.error?": "+r.error:""}`)}catch{toast("Send failed")}};
+  const sendDay=async date=>{try{const r=await api.sendDayEmail(date);if(r.success)toast(`✉ ${r.sent} sent`);else if(r.sent||r.failed)toast(`${r.sent||0} sent, ${r.failed||0} FAILED${r.error?": "+r.error:""}`);else toast(`Send failed${r.error?": "+r.error:""}`)}catch{toast("Send failed")}};
   const manualEmail=reports=>{if(!reports.length)return;const body=encodeURIComponent(`JFP Enterprises Inc\n\n${reports.map(r=>`${r.foreman} - ${fmtDate(r.date)}\nSites: ${(r.sites_data||[]).map(s=>s.site).join(", ")||r.site}\nHours: ${r.total_hrs||0}h`).join("\n\n---\n\n")}`);window.location.href=`mailto:?subject=${encodeURIComponent(`Reports - ${fmtDate(reports[0].date)} - JFP`)}&body=${body}`};
 
   const cds=d=>`${cY}-${String(cM+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
@@ -190,7 +206,11 @@ export default function App(){
   const DP=()=>sdp?<OL onClose={()=>sSdp(false)}C={C}><div style={{textAlign:"center"}}><div style={{fontSize:18,fontWeight:700,color:C.tx,marginBottom:18}}>What date?</div><input type="date"value={dt}onChange={e=>sDt(e.target.value)}style={{...I(false),textAlign:"center",fontSize:18,marginBottom:18}}/><button onClick={()=>sSdp(false)}style={{width:"100%",padding:14,fontSize:16,fontWeight:700,borderRadius:12,background:`linear-gradient(135deg,${C.ac},${C.acd})`,color:"#000",border:"none",cursor:"pointer"}}>Continue →</button></div></OL>:null;
 
   if(splash)return <Splash onFinish={()=>setSplash(false)}/>;
+  if(gate)return <CodeGate full C={C}title="Crew Passcode"sub="Enter the JFP crew passcode. You only need to do this once on this phone."label="Passcode"onSubmit={async v=>{const a=await api.checkCodes(v,null);if(a.crew){api.setCrewCode(v);sGate(false);return true}return false}}/>;
   if(!loaded)return <div style={{...W,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{color:C.dm}}>Loading...</div></div>;
+
+  if(srvErr)return <div style={{...W,display:"flex",alignItems:"center",justifyContent:"center",padding:24}}><div style={{textAlign:"center"}}><div style={{fontSize:18,fontWeight:700,color:C.dn,marginBottom:10}}>Can't load the app</div><div style={{fontSize:14,color:C.dm,marginBottom:20,lineHeight:1.6}}>{srvErr}</div><button onClick={()=>window.location.reload()}style={{...BG,width:"auto",padding:"12px 24px"}}>Try again</button></div></div>;
+  const pinModal=pinAsk?<CodeGate C={C}title="Admin PIN"sub="The Admin Panel is for office use."label="PIN"onCancel={()=>sPinAsk(false)}onSubmit={async v=>{const a=await api.checkCodes(null,v);if(a.admin){api.setAdminPin(v);sIsAdm(true);sPinAsk(false);sStep("admin");return true}return false}}/>:null;
 
   // ═══ LOGIN ═══
   if(step==="login"){
@@ -217,9 +237,10 @@ export default function App(){
         </>}
       </div>
       <div style={{padding:"14px 20px"}}><button onClick={()=>sApm(true)}style={{width:"100%",padding:"14px 20px",fontSize:14,fontWeight:600,background:C.cd,border:`1.5px dashed ${C.bd}`,borderRadius:14,color:C.ac,cursor:"pointer",textAlign:"left"}}>+ Add Person</button></div>
-      <div style={{padding:"4px 20px 20px"}}><button onClick={()=>sStep("admin")}style={{...BG,fontSize:13,padding:12}}>Admin Panel {pings.length>0&&<span style={{color:C.ac}}> ({pings.length})</span>}</button></div>
+      <div style={{padding:"4px 20px 20px"}}><button onClick={()=>{if(isAdm)sStep("admin");else sPinAsk(true)}}style={{...BG,fontSize:13,padding:12}}>Admin Panel {pings.length>0&&<span style={{color:C.ac}}> ({pings.length})</span>}</button></div>
       <div style={{textAlign:"center",padding:"0 20px 24px"}}><span onClick={()=>sShowCL(true)}style={{fontSize:11,color:C.ds,cursor:"pointer"}}>v{APP_VER}</span></div>
       {showCL&&<OL onClose={()=>sShowCL(false)}C={C}><div style={{fontSize:18,fontWeight:700,color:C.tx,marginBottom:20}}>Version History</div>{APP_LOG.map(v=><div key={v.ver}style={{marginBottom:20}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><span style={{fontSize:15,fontWeight:700,color:C.bl}}>v{v.ver}</span><span style={{fontSize:12,color:C.dm}}>{v.date}</span></div>{v.changes.map((c,i)=><div key={i}style={{fontSize:13,color:C.ts,padding:"4px 0 4px 12px",borderLeft:`2px solid ${C.bd}`,marginBottom:4,lineHeight:1.5}}>{c}</div>)}</div>)}<button onClick={()=>sShowCL(false)}style={{width:"100%",padding:12,fontSize:14,background:"transparent",color:C.dm,border:`1px solid ${C.bd}`,borderRadius:12,cursor:"pointer",marginTop:8}}>Close</button></OL>}
+      {pinModal}
       {apm&&<APM C={C}onClose={()=>sApm(false)}onAdd={async(n,g)=>{sApm(false);await doAdd(g,n);selUser(n,g==="foremen"?"foreman":"worker")}}/>}
     </div>;
   }
@@ -268,6 +289,12 @@ export default function App(){
         {dr.length>0&&<><button onClick={()=>sendDay(cds(cD))}style={{width:"100%",marginTop:14,padding:14,fontSize:14,fontWeight:700,borderRadius:14,background:C.bb,color:C.bl,border:`1.5px solid ${C.bl}33`,cursor:"pointer",textAlign:"center"}}>✉ Send All Reports</button><button onClick={()=>manualEmail(dr)}style={{width:"100%",marginTop:8,padding:10,fontSize:12,fontWeight:600,borderRadius:10,background:"transparent",color:C.ds,border:`1px solid ${C.bd}`,cursor:"pointer"}}>Manual Email Fallback</button></>}
       </div></>}
       <div style={DV}/>
+      {/* Deleted reports */}
+      <div style={S}><div onClick={()=>sShowDel(!showDel)}style={{display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer"}}><label style={{...L,marginBottom:0,cursor:"pointer"}}>Deleted Reports ({delRp.length})</label><span style={{color:C.dm,fontSize:13}}>{showDel?"Hide":"Show"}</span></div>
+        {showDel&&<div style={{marginTop:10}}>{!delRp.length?<div style={{color:C.ds,fontSize:13}}>None</div>:delRp.map(r=><div key={r.id}style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:C.cd,border:`1px solid ${C.dn}33`,borderRadius:12,padding:"10px 14px",marginBottom:6}}><div onClick={()=>sVr(r)}style={{cursor:"pointer",flex:1}}><div style={{fontSize:14,fontWeight:700,color:C.tx}}>{r.foreman} — {fmtDate(r.date)}</div><div style={{fontSize:11,color:C.dm,marginTop:2}}>{((r.sites_data||[]).map(x=>x.site).join("+")||r.site||"Worker report")} · {r.total_hrs||0}h{r.deleted_at?` · deleted ${r.deleted_at}`:""}</div></div><button onClick={()=>reinst(r)}style={{fontSize:12,fontWeight:700,color:C.bl,background:C.bb,border:`1px solid ${C.bl}33`,borderRadius:8,padding:"6px 12px",cursor:"pointer"}}>Restore</button></div>)}</div>}
+      </div><div style={DV}/>
+      {/* Backup */}
+      <div style={S}><label style={{...L,marginBottom:8}}>Database Backup</label><div style={{fontSize:12,color:C.dm,marginBottom:10,lineHeight:1.6}}>A copy is saved on the server automatically every day (30 days kept). Download a copy to keep one off the server.</div><button onClick={doBackup}disabled={bkBusy}style={{...BG,fontSize:13,padding:12,color:C.bl,borderColor:`${C.bl}55`}}>{bkBusy?"Preparing...":"⬇ Download Backup"}</button></div><div style={DV}/>
       {/* Recipients */}
       <div style={S}><label style={{...L,marginBottom:8}}>Email Recipients</label>
         {rc.map(r=><div key={r.id}style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:C.cd,border:`1px solid ${r.active?C.gn+"33":C.bd}`,borderRadius:12,padding:"10px 16px",marginBottom:6}}><div style={{display:"flex",alignItems:"center",gap:10}}><div onClick={async()=>{const x=await api.toggleRecipient(r.id,!r.active);sRc(x.recipients)}}style={{...CK(r.active),width:22,height:22,fontSize:12,cursor:"pointer"}}>{r.active?"✓":""}</div><span style={{fontSize:14,fontWeight:600,color:r.active?C.tx:C.dm}}>{r.email}</span></div><button onClick={async()=>{const x=await api.deleteRecipient(r.id);sRc(x.recipients)}}style={{background:"none",border:"none",color:C.dn,fontSize:16,fontWeight:700,cursor:"pointer"}}>×</button></div>)}
