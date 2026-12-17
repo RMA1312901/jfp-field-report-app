@@ -5,6 +5,7 @@ const fs = require('fs');
 const { q, submitReport, updateReport, estNow, backupNow, dailyBackup, listBackups, BACKUP_DIR } = require('./db');
 const email = require('./email');
 const auth = require('./auth');
+const importer = require('./importer');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -179,6 +180,17 @@ app.get('/api/admin/backup/download', admin, async (_, res) => {
     const file = await backupNow(`download-${stamp}`);
     res.download(file, `jfp-backup-${stamp}.db`, () => { fs.unlink(file, () => {}); });
   } catch (err) { console.error('Backup download failed:', err); res.status(500).json({ error: err.message }); }
+});
+
+// ── Import from the old app (admin) ── reads the old app; never changes it
+app.get('/api/admin/import', admin, (_, res) => res.json(importer.status()));
+let importing = false;
+app.post('/api/admin/import', admin, async (_, res) => {
+  if (importing) return res.status(409).json({ error: 'An import is already running' });
+  importing = true;
+  try { await backupNow(`before-import-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`); res.json(await importer.run()); }
+  catch (err) { console.error('Import failed:', err); res.status(400).json({ error: err.message }); }
+  finally { importing = false; }
 });
 
 app.use('/api', (_, res) => res.status(404).json({ error: 'Not found' }));

@@ -55,6 +55,7 @@ const migrations = [
   // v2.1.0
   "ALTER TABLE reports ADD COLUMN deleted_at TEXT",
   "ALTER TABLE report_crew ADD COLUMN site TEXT DEFAULT ''",
+  "ALTER TABLE reports ADD COLUMN imported INTEGER DEFAULT 0",
 ];
 for (const m of migrations) { try { db.exec(m); } catch(e) {} }
 

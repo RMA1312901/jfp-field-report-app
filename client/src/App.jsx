@@ -83,7 +83,7 @@ export default function App(){
   const[editMod,sEditMod]=useState(null);const[addMod,sAddMod]=useState(null);
   const[showCL,sShowCL]=useState(false);
   const[gate,sGate]=useState(()=>!api.hasCrewCode());const[isAdm,sIsAdm]=useState(()=>api.hasAdminPin());const[pinAsk,sPinAsk]=useState(false);const[srvErr,sSrvErr]=useState("");
-  const[delRp,sDelRp]=useState([]);const[showDel,sShowDel]=useState(false);const[bkBusy,sBkBusy]=useState(false);
+  const[delRp,sDelRp]=useState([]);const[showDel,sShowDel]=useState(false);const[bkBusy,sBkBusy]=useState(false);const[imp,sImp]=useState(null);const[impBusy,sImpBusy]=useState(false);const[impRes,sImpRes]=useState(null);
   const APP_VER="2.1.0";
   const APP_LOG=[
     {ver:"2.1.0",date:"12/2026",changes:["Crew PIN code required to open the app (entered once per phone)","Admin PIN code required for the Admin Panel (entered once per device)","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
@@ -104,7 +104,7 @@ export default function App(){
   const loadDeleted=useCallback(async()=>{try{const{reports}=await api.getDeletedReports();sDelRp(reports)}catch(e){console.error(e)}},[]);
 
   const loadMonth=useCallback(async ym=>{try{const[{reports},{offDays}]=await Promise.all([api.getReportsByMonth(ym),api.getOffByMonth(ym)]);sMR(reports);sMO(offDays)}catch(e){console.error(e)}},[]);
-  useEffect(()=>{if(step==="admin"){loadMonth(calYM);loadDeleted();api.loadRecipients().then(r=>sRc(r.recipients)).catch(console.error)}},[step,calYM,loadMonth,loadDeleted]);
+  useEffect(()=>{if(step==="admin"){loadMonth(calYM);loadDeleted();api.importStatus().then(sImp).catch(()=>{});api.loadRecipients().then(r=>sRc(r.recipients)).catch(console.error)}},[step,calYM,loadMonth,loadDeleted]);
 
   const selUser=(name,type)=>{sFm(name);sRt(type);sOc(false);sJs(false);sEid(null);setSu({name,type});localStorage.setItem("jfp-user",JSON.stringify({name,type}));
     if(type==="foreman"){sSb([{id:uid(),site:"",crew:[{id:uid(),name,hours:"",note:"",isForeman:true}],wd:""}]);sSdp(true);sStep("form")}
@@ -179,6 +179,7 @@ export default function App(){
   // Delete + reinstate
   const delRpt=rpt=>{sCm({title:"Delete?",msg:`Delete ${rpt.foreman}'s report for ${fmtDate(rpt.date)}?`,yL:"Delete",nL:"Cancel",icon:"🗑",onYes:async()=>{sCm(null);try{await api.deleteReport(rpt.id);sDt2({msg:`Deleted — ${rpt.foreman}`,rpt});await loadMonth(calYM);loadDeleted();setTimeout(()=>sDt2(null),8000)}catch(e){toast("Delete failed")}},onNo:()=>sCm(null)})};
   const reinst=async rpt=>{try{await api.restoreReport(rpt.id);sDt2(null);await loadMonth(calYM);loadDeleted();toast("Restored")}catch{toast("Restore failed")}};
+  const doImport=()=>sCm({title:"Copy from old app?",msg:"Copies every report, name list and off-day from the old app into this one.\nThe old app is only read. Nothing on it changes.",yL:"Copy now",nL:"Cancel",icon:"📥",onYes:async()=>{sCm(null);sImpBusy(true);sImpRes(null);try{const r=await api.runImport();sImpRes(r);const l=await api.loadLists();saF(l.foremen||[]);saS(l.sites||[]);saE(l.employees||[]);saW(l.workers||[]);saM(l.mep||[]);await loadMonth(calYM);api.importStatus().then(sImp).catch(()=>{});api.loadRecipients().then(x=>sRc(x.recipients)).catch(()=>{})}catch(e){sImpRes({error:e.message||"Import failed"})}sImpBusy(false)},onNo:()=>sCm(null)});
   const doBackup=async()=>{sBkBusy(true);try{await api.downloadBackup();toast("Backup downloaded")}catch(e){toast("Backup failed")}sBkBusy(false)};
 
   const togOff=async(n,d)=>{try{await api.toggleOff(n,d);await loadMonth(calYM)}catch(e){console.error(e)}};
@@ -295,6 +296,11 @@ export default function App(){
       </div><div style={DV}/>
       {/* Backup */}
       <div style={S}><label style={{...L,marginBottom:8}}>Database Backup</label><div style={{fontSize:12,color:C.dm,marginBottom:10,lineHeight:1.6}}>A copy is saved on the server automatically every day (30 days kept). Download a copy to keep one off the server.</div><button onClick={doBackup}disabled={bkBusy}style={{...BG,fontSize:13,padding:12,color:C.bl,borderColor:`${C.bl}55`}}>{bkBusy?"Preparing...":"⬇ Download Backup"}</button></div><div style={DV}/>
+      {/* Import from old app */}
+      {imp&&(imp.allowed||impRes)&&<><div style={S}><label style={{...L,marginBottom:8}}>Copy From Old App</label><div style={{fontSize:12,color:C.dm,marginBottom:10,lineHeight:1.6}}>{imp.importedReports>0?`${imp.importedReports} reports copied so far. Run again to pick up anything new.`:"Brings every past report over from the old app. The old app is not changed."} This switches off once the crew starts submitting here.</div>
+        {imp.allowed&&<button onClick={doImport}disabled={impBusy}style={{...BG,fontSize:13,padding:12,color:C.ac,borderColor:`${C.ac}55`}}>{impBusy?"Copying... this can take a minute":"📥 Copy From Old App"}</button>}
+        {impRes&&(impRes.error?<div style={{marginTop:10,fontSize:13,color:C.dn,lineHeight:1.6}}>Failed: {impRes.error}</div>:<div style={{marginTop:10,background:C.gb,border:`1px solid ${C.gn}33`,borderRadius:12,padding:12,fontSize:13,color:C.tx,lineHeight:1.7}}><b style={{color:C.gn}}>Copied {impRes.reports} reports</b> · {impRes.totalHours}h total<br/>{impRes.firstDate?`${fmtDate(impRes.firstDate)} to ${fmtDate(impRes.lastDate)}`:"No reports found"}<br/>{impRes.lists.foremen} foremen · {impRes.lists.employees} crew · {impRes.lists.sites} sites · {impRes.offDays} off-days</div>)}
+      </div><div style={DV}/></>}
       {/* Recipients */}
       <div style={S}><label style={{...L,marginBottom:8}}>Email Recipients</label>
         {rc.map(r=><div key={r.id}style={{display:"flex",alignItems:"center",justifyContent:"space-between",background:C.cd,border:`1px solid ${r.active?C.gn+"33":C.bd}`,borderRadius:12,padding:"10px 16px",marginBottom:6}}><div style={{display:"flex",alignItems:"center",gap:10}}><div onClick={async()=>{const x=await api.toggleRecipient(r.id,!r.active);sRc(x.recipients)}}style={{...CK(r.active),width:22,height:22,fontSize:12,cursor:"pointer"}}>{r.active?"✓":""}</div><span style={{fontSize:14,fontWeight:600,color:r.active?C.tx:C.dm}}>{r.email}</span></div><button onClick={async()=>{const x=await api.deleteRecipient(r.id);sRc(x.recipients)}}style={{background:"none",border:"none",color:C.dn,fontSize:16,fontWeight:700,cursor:"pointer"}}>×</button></div>)}

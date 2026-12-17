@@ -57,6 +57,8 @@ export async function downloadBackup() {
   return name;
 }
 export const listBackups = () => r('GET', '/api/admin/backups');
+export const importStatus = () => r('GET', '/api/admin/import');
+export const runImport = () => r('POST', '/api/admin/import');
 
 export const loadLists = () => r('GET', '/api/lists');
 export const addForeman = (name) => r('POST', '/api/foremen', { name });
