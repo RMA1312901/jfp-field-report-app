@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import * as api from "./api";
 
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
-function todayStr(){return new Date().toISOString().split("T")[0]}
+function todayStr(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function fmtDate(s){if(!s)return"";const[y,m,d]=s.split("-");return`${+m}/${+d}/${y}`}
 function estNow(){return new Date().toLocaleString("en-US",{timeZone:"America/New_York",month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",hour12:true})}
 function monthDays(y,m){return new Date(y,m+1,0).getDate()}
