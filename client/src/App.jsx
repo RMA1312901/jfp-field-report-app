@@ -82,11 +82,11 @@ export default function App(){
   const[pings,sPings]=useState([]);
   const[editMod,sEditMod]=useState(null);const[addMod,sAddMod]=useState(null);
   const[showCL,sShowCL]=useState(false);
-  const[gate,sGate]=useState(()=>!api.hasCrewCode());const[isAdm,sIsAdm]=useState(false);const[pinAsk,sPinAsk]=useState(false);const[srvErr,sSrvErr]=useState("");
+  const[gate,sGate]=useState(()=>!api.hasCrewCode());const[isAdm,sIsAdm]=useState(()=>api.hasAdminPin());const[pinAsk,sPinAsk]=useState(false);const[srvErr,sSrvErr]=useState("");
   const[delRp,sDelRp]=useState([]);const[showDel,sShowDel]=useState(false);const[bkBusy,sBkBusy]=useState(false);
   const APP_VER="2.1.0";
   const APP_LOG=[
-    {ver:"2.1.0",date:"12/2026",changes:["Crew passcode required to open the app","Admin PIN required for the Admin Panel","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
+    {ver:"2.1.0",date:"12/2026",changes:["Crew passcode required to open the app","Admin PIN required for the Admin Panel (entered once per device)","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
     {ver:"2.0.0",date:"3/27/2026",changes:["Multi-site foreman reports — one report covers multiple job sites","Foreman can appear on multiple sites with split hours","Date picker popup on form entry","Edit submitted reports from admin panel","Change log with timestamps (EST) and editor name","Swipe-to-delete on reports with undo/reinstate","Validation popup listing all missing fields by site","Morning safety talk (updated wording)","All timestamps in Eastern time","Version history added"]},
     {ver:"1.0.0",date:"3/13/2026",changes:["Initial release","Foreman daily field reports","Office/Trucking and M.E.P worker reports","Admin panel with calendar view","Email reports via Resend","Session prefill from last report","Dark/light theme","Off-day tracking","Crew, site, and employee management"]},
   ];
@@ -307,6 +307,7 @@ export default function App(){
           <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{list.map((n,i)=><LPChip key={n}label={n}active={false}C={C}onTap={()=>{}}onLong={()=>sEditMod({title:`Edit: ${n}`,value:n,canDelete:true,onSave:async v=>{await doEdit(key,i,v);sEditMod(null)},onDelete:async()=>{await doDelete(key,i);sEditMod(null)}})}/>)}</div>
         </div>})}
         <div style={{fontSize:11,color:C.ds,textAlign:"center"}}>Hold press to edit or delete</div>
+        <div style={{textAlign:"center",marginTop:24}}><button onClick={()=>sCm({title:"Lock Admin?",msg:"This device will ask for the Admin PIN again.",yL:"Lock",nL:"Cancel",onYes:()=>{api.setAdminPin("");sIsAdm(false);sCm(null);sCD(null);sStep("login")},onNo:()=>sCm(null)})}style={{background:"none",border:"none",color:C.dm,fontSize:12,textDecoration:"underline",cursor:"pointer"}}>Lock Admin on this device</button></div>
       </div>
       {vr&&<RV report={vr}onClose={()=>sVr(null)}onEdit={editRpt}onSend={sendRpt}C={C}/>}
       {editMod&&<EditModal{...editMod}C={C}onClose={()=>sEditMod(null)}/>}

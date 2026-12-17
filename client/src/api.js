@@ -1,14 +1,16 @@
 // v2.1.0 — every request carries the crew passcode (remembered on this phone)
-// and, inside the Admin Panel, the admin PIN (asked again each time the app is reopened).
+// and, on office devices, the admin PIN. Both are entered once per device and remembered there.
+// Changing a code in Render signs every device out of it.
 const ls = { get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
 const ss = { get: k => { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } }, set: (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k); } catch {} } };
 let crewCode = ls.get('jfp-crew-code');
-let adminPin = ss.get('jfp-admin-pin');
+let adminPin = ls.get('jfp-admin-pin');
 let onAuthFail = null;
 export const setAuthFailHandler = fn => { onAuthFail = fn; };
 export const hasCrewCode = () => !!crewCode;
 export const setCrewCode = v => { crewCode = v || ''; ls.set('jfp-crew-code', crewCode); };
-export const setAdminPin = v => { adminPin = v || ''; ss.set('jfp-admin-pin', adminPin); };
+export const hasAdminPin = () => !!adminPin;
+export const setAdminPin = v => { adminPin = v || ''; ls.set('jfp-admin-pin', adminPin); ss.set('jfp-admin-pin', ''); };
 
 function headers(json) {
   const h = {};
