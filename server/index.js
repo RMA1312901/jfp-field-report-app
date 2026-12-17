@@ -23,7 +23,7 @@ app.get('/api/health', (_, res) => res.json({ ok: true, version: VERSION, time: 
 app.post('/api/auth/check', (req, res) => {
   if (!auth.configured()) return res.status(503).json({ error: 'Access codes are not set up on the server (CREW_PASSCODE and ADMIN_PIN).', code: 'NOT_CONFIGURED' });
   const ip = req.ip || 'unknown';
-  if (auth.blocked(ip)) return res.status(429).json({ error: 'Too many wrong codes. Wait 15 minutes and try again.', code: 'LOCKED' });
+  if (auth.blocked(ip)) return res.status(429).json({ error: 'Too many wrong PIN codes. Wait 15 minutes and try again.', code: 'LOCKED' });
   const a = auth.check(req);
   if (a.tried && !a.crew) auth.noteFail(ip);
   else if (a.triedAdmin && !a.admin) auth.noteFail(ip);

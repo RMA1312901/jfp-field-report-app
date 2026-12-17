@@ -47,7 +47,7 @@ function RV({report:r,onClose,onEdit,onSend,C}){if(!r)return null;const iw=(r.re
     </div></div></div>}
 
 function CodeGate({title,sub,label,onSubmit,onCancel,C,full}){const[v,setV]=useState("");const[e,setE]=useState("");const[b,setB]=useState(false);
-  const go=async()=>{if(!v.trim()||b)return;setB(true);setE("");try{const ok=await onSubmit(v.trim());if(!ok){setE("Wrong code. Try again.");setV("")}}catch(x){setE(x.message||"Could not check the code")}setB(false)};
+  const go=async()=>{if(!v.trim()||b)return;setB(true);setE("");try{const ok=await onSubmit(v.trim());if(!ok){setE("Wrong PIN code. Try again.");setV("")}}catch(x){setE(x.message||"Could not check the code")}setB(false)};
   const body=<div style={{textAlign:"center"}}><div style={{fontSize:28,fontWeight:800,color:C.bl}}>JFP</div><div style={{fontSize:18,fontWeight:700,color:C.tx,marginTop:14}}>{title}</div><div style={{fontSize:13,color:C.dm,margin:"8px 0 20px",lineHeight:1.6}}>{sub}</div>
     <input type="password"inputMode="numeric"autoComplete="off"autoFocus value={v}onChange={x=>setV(x.target.value)}onKeyDown={x=>{if(x.key==="Enter")go()}}placeholder={label}style={{width:"100%",padding:"14px 16px",fontSize:20,textAlign:"center",letterSpacing:4,background:C.ip,border:`1.5px solid ${e?C.dn:C.bd}`,borderRadius:12,color:C.tx,outline:"none",boxSizing:"border-box",marginBottom:12}}/>
     {e&&<div style={{fontSize:13,color:C.dn,marginBottom:12}}>{e}</div>}
@@ -86,7 +86,7 @@ export default function App(){
   const[delRp,sDelRp]=useState([]);const[showDel,sShowDel]=useState(false);const[bkBusy,sBkBusy]=useState(false);
   const APP_VER="2.1.0";
   const APP_LOG=[
-    {ver:"2.1.0",date:"12/2026",changes:["Crew passcode required to open the app","Admin PIN required for the Admin Panel (entered once per device)","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
+    {ver:"2.1.0",date:"12/2026",changes:["Crew PIN code required to open the app (entered once per phone)","Admin PIN code required for the Admin Panel (entered once per device)","Deleted reports are kept and can be restored from Admin","Automatic daily database backup + download from Admin","Fixed: a person on two sites in one day now keeps all hours","Send All Reports shows real sent/failed counts"]},
     {ver:"2.0.0",date:"3/27/2026",changes:["Multi-site foreman reports — one report covers multiple job sites","Foreman can appear on multiple sites with split hours","Date picker popup on form entry","Edit submitted reports from admin panel","Change log with timestamps (EST) and editor name","Swipe-to-delete on reports with undo/reinstate","Validation popup listing all missing fields by site","Morning safety talk (updated wording)","All timestamps in Eastern time","Version history added"]},
     {ver:"1.0.0",date:"3/13/2026",changes:["Initial release","Foreman daily field reports","Office/Trucking and M.E.P worker reports","Admin panel with calendar view","Email reports via Resend","Session prefill from last report","Dark/light theme","Off-day tracking","Crew, site, and employee management"]},
   ];
@@ -206,11 +206,11 @@ export default function App(){
   const DP=()=>sdp?<OL onClose={()=>sSdp(false)}C={C}><div style={{textAlign:"center"}}><div style={{fontSize:18,fontWeight:700,color:C.tx,marginBottom:18}}>What date?</div><input type="date"value={dt}onChange={e=>sDt(e.target.value)}style={{...I(false),textAlign:"center",fontSize:18,marginBottom:18}}/><button onClick={()=>sSdp(false)}style={{width:"100%",padding:14,fontSize:16,fontWeight:700,borderRadius:12,background:`linear-gradient(135deg,${C.ac},${C.acd})`,color:"#000",border:"none",cursor:"pointer"}}>Continue →</button></div></OL>:null;
 
   if(splash)return <Splash onFinish={()=>setSplash(false)}/>;
-  if(gate)return <CodeGate full C={C}title="Crew Passcode"sub="Enter the JFP crew passcode. You only need to do this once on this phone."label="Passcode"onSubmit={async v=>{const a=await api.checkCodes(v,null);if(a.crew){api.setCrewCode(v);sGate(false);return true}return false}}/>;
+  if(gate)return <CodeGate full C={C}title="Crew PIN Code"sub="Enter the JFP crew PIN code. You only need to do this once on this phone."label="PIN code"onSubmit={async v=>{const a=await api.checkCodes(v,null);if(a.crew){api.setCrewCode(v);sGate(false);return true}return false}}/>;
   if(!loaded)return <div style={{...W,display:"flex",alignItems:"center",justifyContent:"center"}}><div style={{color:C.dm}}>Loading...</div></div>;
 
   if(srvErr)return <div style={{...W,display:"flex",alignItems:"center",justifyContent:"center",padding:24}}><div style={{textAlign:"center"}}><div style={{fontSize:18,fontWeight:700,color:C.dn,marginBottom:10}}>Can't load the app</div><div style={{fontSize:14,color:C.dm,marginBottom:20,lineHeight:1.6}}>{srvErr}</div><button onClick={()=>window.location.reload()}style={{...BG,width:"auto",padding:"12px 24px"}}>Try again</button></div></div>;
-  const pinModal=pinAsk?<CodeGate C={C}title="Admin PIN"sub="The Admin Panel is for office use."label="PIN"onCancel={()=>sPinAsk(false)}onSubmit={async v=>{const a=await api.checkCodes(null,v);if(a.admin){api.setAdminPin(v);sIsAdm(true);sPinAsk(false);sStep("admin");return true}return false}}/>:null;
+  const pinModal=pinAsk?<CodeGate C={C}title="Admin PIN Code"sub="The Admin Panel is for office use. You only need to do this once on this device."label="PIN code"onCancel={()=>sPinAsk(false)}onSubmit={async v=>{const a=await api.checkCodes(null,v);if(a.admin){api.setAdminPin(v);sIsAdm(true);sPinAsk(false);sStep("admin");return true}return false}}/>:null;
 
   // ═══ LOGIN ═══
   if(step==="login"){
@@ -307,7 +307,7 @@ export default function App(){
           <div style={{display:"flex",flexWrap:"wrap",gap:8}}>{list.map((n,i)=><LPChip key={n}label={n}active={false}C={C}onTap={()=>{}}onLong={()=>sEditMod({title:`Edit: ${n}`,value:n,canDelete:true,onSave:async v=>{await doEdit(key,i,v);sEditMod(null)},onDelete:async()=>{await doDelete(key,i);sEditMod(null)}})}/>)}</div>
         </div>})}
         <div style={{fontSize:11,color:C.ds,textAlign:"center"}}>Hold press to edit or delete</div>
-        <div style={{textAlign:"center",marginTop:24}}><button onClick={()=>sCm({title:"Lock Admin?",msg:"This device will ask for the Admin PIN again.",yL:"Lock",nL:"Cancel",onYes:()=>{api.setAdminPin("");sIsAdm(false);sCm(null);sCD(null);sStep("login")},onNo:()=>sCm(null)})}style={{background:"none",border:"none",color:C.dm,fontSize:12,textDecoration:"underline",cursor:"pointer"}}>Lock Admin on this device</button></div>
+        <div style={{textAlign:"center",marginTop:24}}><button onClick={()=>sCm({title:"Lock Admin?",msg:"This device will ask for the Admin PIN code again.",yL:"Lock",nL:"Cancel",onYes:()=>{api.setAdminPin("");sIsAdm(false);sCm(null);sCD(null);sStep("login")},onNo:()=>sCm(null)})}style={{background:"none",border:"none",color:C.dm,fontSize:12,textDecoration:"underline",cursor:"pointer"}}>Lock Admin on this device</button></div>
       </div>
       {vr&&<RV report={vr}onClose={()=>sVr(null)}onEdit={editRpt}onSend={sendRpt}C={C}/>}
       {editMod&&<EditModal{...editMod}C={C}onClose={()=>sEditMod(null)}/>}

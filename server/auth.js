@@ -49,16 +49,16 @@ function guard(level) {
   return (req, res, next) => {
     if (!configured()) return res.status(503).json({ error: 'Access codes are not set up on the server (CREW_PASSCODE and ADMIN_PIN).', code: 'NOT_CONFIGURED' });
     const ip = req.ip || 'unknown';
-    if (blocked(ip)) return res.status(429).json({ error: 'Too many wrong codes. Wait 15 minutes and try again.', code: 'LOCKED' });
+    if (blocked(ip)) return res.status(429).json({ error: 'Too many wrong PIN codes. Wait 15 minutes and try again.', code: 'LOCKED' });
     const a = check(req);
     if (level === 'admin') {
       if (a.admin) return next();
       if (a.triedAdmin) noteFail(ip);
-      return res.status(401).json({ error: 'Admin PIN required', code: 'ADMIN' });
+      return res.status(401).json({ error: 'Admin PIN code required', code: 'ADMIN' });
     }
     if (a.crew) return next();
     if (a.tried) noteFail(ip);
-    return res.status(401).json({ error: 'Crew passcode required', code: 'CREW' });
+    return res.status(401).json({ error: 'Crew PIN code required', code: 'CREW' });
   };
 }
 
